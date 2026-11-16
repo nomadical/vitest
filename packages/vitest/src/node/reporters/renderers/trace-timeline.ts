@@ -1,4 +1,8 @@
-import type { BrowserTraceData, NormalizedBrowserTraceEntry } from '@vitest/utils/trace'
+import type {
+  BrowserTraceData,
+  NormalizedBrowserTraceData,
+  NormalizedBrowserTraceEntry,
+} from '@vitest/utils/trace'
 import type { TaskResultAttempt, TestArtifact } from '../../../runtime/runner/types'
 import { getTraceAttemptKey, groupTraceAttempts } from '@vitest/utils/trace'
 import { relative } from 'pathe'
@@ -11,11 +15,13 @@ interface TimelineRow {
 }
 
 const MAX_STEPS = 10
+const TEST_END_ENTRY = 'vitest:onAfterRetryTask'
 
 export function formatTraceTimeline(
   artifacts: TestArtifact[],
   { retryIndex, repeatIndex }: TaskResultAttempt,
   root: string,
+  { ariaSnapshot = true }: { ariaSnapshot?: boolean } = {},
 ): string | undefined {
   const traces = artifacts.flatMap((artifact) =>
     artifact.type === 'internal:browserTrace' ? [artifact.data as BrowserTraceData] : [],
@@ -27,11 +33,31 @@ export function formatTraceTimeline(
     return
   }
 
+  const sections: string[] = []
   // the test end is already shown by the error location
-  const visible = attempt.entries.filter((step) => step.name !== 'vitest:onAfterRetryTask')
-  if (!visible.length) {
-    return
+  const visible = attempt.entries.filter((step) => step.name !== TEST_END_ENTRY)
+  if (visible.length) {
+    sections.push(formatSteps(visible, attempt, root))
   }
+  const pageTree = ariaSnapshot
+    ? attempt.entries.findLast((step) => step.name === TEST_END_ENTRY)?.snapshot?.ariaSnapshot
+    : undefined
+  if (pageTree?.trim()) {
+    sections.push(formatPageTree(pageTree))
+  }
+  return sections.length ? sections.join('\n') : undefined
+}
+
+function formatPageTree(tree: string): string {
+  const lines = tree.split('\n').map((line) => `  ${line}`)
+  return ['\nPage at test end:', ...lines].join('\n')
+}
+
+function formatSteps(
+  visible: NormalizedBrowserTraceEntry[],
+  attempt: NormalizedBrowserTraceData,
+  root: string,
+): string {
   const shown = visible.slice(-MAX_STEPS)
   const prefixes = getTreePrefixes(shown)
   const headerRow: TimelineRow = { cells: ['step', 'locator', 'start', 'duration', 'location'] }

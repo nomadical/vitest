@@ -2,15 +2,23 @@ import type { TestFsStructure } from '../../test-utils'
 import { expect, test } from 'vitest'
 import { instances, runInlineBrowserTests } from './utils'
 
-async function runBrowserTests(structure: TestFsStructure) {
+async function runBrowserTests(
+  structure: TestFsStructure,
+  browser: Parameters<typeof runInlineBrowserTests>[1]['browser'] = {},
+) {
   return runInlineBrowserTests(structure, {
     reporters: 'default',
     browser: {
       ui: false,
       instances: instances.slice(0, 1),
       screenshotFailures: false,
+      ...browser,
     },
   })
+}
+
+function extractPageTrees(stderr: string) {
+  return [...stderr.matchAll(/\nPage at test end:\n.*?\n\n/gs)].map((match) => match[0].trim())
 }
 
 function extractTimelines(stderr: string) {
@@ -158,4 +166,110 @@ test('prints trace timeline of each attempt', async () => {
     click  getByRole('button')  +<time>  <time>    basic.test.ts:7",
     ]
   `)
+})
+
+test('prints the page at test end under the trace timeline', async () => {
+  const { stderr } = await runBrowserTests({
+    'basic.test.ts': /* ts */ `
+      import { expect, test } from 'vitest'
+      import { page } from 'vitest/browser'
+
+      test('fail', async () => {
+        document.body.innerHTML = '<h1>Counter</h1><button>Count: 2</button>'
+        await page.getByRole('button').click()
+        expect(1).toBe(2)
+      })
+    `,
+  })
+
+  expect(extractPageTrees(stderr)).toMatchInlineSnapshot(`
+    [
+      "Page at test end:
+      - heading "Counter" [level=1]
+      - button "Count: 2"",
+    ]
+  `)
+})
+
+test('prints the page at test end without trace steps', async () => {
+  const { stderr } = await runBrowserTests({
+    'basic.test.ts': /* ts */ `
+      import { expect, test } from 'vitest'
+
+      test('fail', () => {
+        document.body.innerHTML = '<button>Done</button>'
+        expect(1).toBe(2)
+      })
+    `,
+  })
+
+  expect(extractTimelines(stderr)).toEqual([])
+  expect(extractPageTrees(stderr)).toMatchInlineSnapshot(`
+    [
+      "Page at test end:
+      - button "Done"",
+    ]
+  `)
+})
+
+test('does not print the page when the error already has an aria tree', async () => {
+  const { stderr } = await runBrowserTests({
+    'basic.test.ts': /* ts */ `
+      import { test } from 'vitest'
+      import { page } from 'vitest/browser'
+
+      test('fail', async () => {
+        document.body.innerHTML = '<button>Done</button>'
+        page.getByRole('link').element()
+      })
+    `,
+  })
+
+  expect(stderr).toMatch(/Cannot find element with locator: getByRole\('link'\)\n\nARIA tree:/)
+  expect(extractPageTrees(stderr)).toEqual([])
+})
+
+test('prints the page when the error has only html', async () => {
+  const { stderr } = await runBrowserTests(
+    {
+      'basic.test.ts': /* ts */ `
+        import { test } from 'vitest'
+        import { page } from 'vitest/browser'
+
+        test('fail', async () => {
+          document.body.innerHTML = '<button>Done</button>'
+          page.getByRole('link').element()
+        })
+      `,
+    },
+    { locators: { errorFormat: 'html' } },
+  )
+
+  expect(extractPageTrees(stderr)).toMatchInlineSnapshot(`
+    [
+      "Page at test end:
+      - button "Done"",
+    ]
+  `)
+})
+
+test('does not print the page when aria snapshots are disabled', async () => {
+  const { stderr } = await runBrowserTests(
+    {
+      'basic.test.ts': /* ts */ `
+        import { expect, test } from 'vitest'
+        import { page } from 'vitest/browser'
+
+        test('fail', async () => {
+          document.body.innerHTML = '<button>Done</button>'
+          await page.getByRole('button').click()
+          expect(1).toBe(2)
+        })
+      `,
+    },
+    { traceView: { ariaSnapshot: false } },
+  )
+
+  expect(extractTimelines(stderr)).toHaveLength(1)
+  expect(extractPageTrees(stderr)).toEqual([])
 })

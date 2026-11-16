@@ -676,8 +676,13 @@ function getElementError(selector: string | Locator, container: Element): Error 
       ? __INTERNAL._asLocator('javascript', selector)
       : selector.asLocator()
   const formatted = formatDOM(container)
-  const error = new Error(`Cannot find element with locator: ${locator}\n\n${formatted}`)
+  const error: Error & { __vitest_aria_tree__?: boolean } = new Error(
+    `Cannot find element with locator: ${locator}\n\n${formatted}`,
+  )
   error.name = 'VitestBrowserElementError'
+  if (getBrowserState().config.browser.locators.errorFormat !== 'html') {
+    error.__vitest_aria_tree__ = true
+  }
   return error
 }
 

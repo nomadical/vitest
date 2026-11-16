@@ -1507,7 +1507,9 @@ export abstract class BaseReporter implements Reporter {
           const timeline =
             task.type === 'test' &&
             attempt &&
-            formatTraceTimeline(task.artifacts, attempt, this.ctx.config.root)
+            formatTraceTimeline(task.artifacts, attempt, this.ctx.config.root, {
+              ariaSnapshot: !hasAriaTree(error),
+            })
           if (timeline) {
             this.error(`${timeline}\n`)
           }
@@ -1523,6 +1525,10 @@ export abstract class BaseReporter implements Reporter {
       errorDivider()
     }
   }
+}
+
+function hasAriaTree(error: SerializedError): boolean {
+  return !!error.__vitest_aria_tree__ || (!!error.cause && hasAriaTree(error.cause))
 }
 
 function formatErrorAttempts(task: Task, attempts: (TaskResultAttempt | undefined)[]): string {
